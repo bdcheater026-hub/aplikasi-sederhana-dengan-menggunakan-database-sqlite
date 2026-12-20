@@ -1,362 +1,159 @@
-# Tugas 11: Aplikasi Daftar Tugas Kuliah (Android Studio - Room & DataStore)
+# 📚 Aplikasi Daftar Tugas Kuliah (Android + SQLite)
 
-Aplikasi Android ini dibangun menggunakan **Jetpack Compose**, **Room Database (SQLite)**, **DataStore Preferences**, **Kotlin Coroutines / Flow**, dan **Architecture Component (MVVM + Repository Pattern)**.
+Halo! 👋 Ini project tugas kuliah (Android): bikin aplikasi sederhana pakai **database SQLite** dengan **minimal 2 tabel**. Di aplikasiku ini aku bikin **3 tabel** biar lebih mantap 😎
 
----
-
-## 📋 Daftar Isi
-1. [Fitur Utama Aplikasi](#-fitur-utama-aplikasi)
-2. [Struktur Proyek & Penjelasan Kode](#-struktur-proyek--penjelasan-kode)
-3. [Alur Arsitektur & Pemanggilan Data (Call Stack)](#-alur-arsitektur--pemanggilan-data-call-stack)
-4. [Penjelasan 6 Poin Utama "Yang Harus Bisa Diceritakan Ulang"](#-penjelasan-6-poin-utama-yang-harus-bisa-diceritakan-ulang)
-5. [Penjelasan Tampilan & Fungsi Toggle / Switch](#-penjelasan-tampilan--fungsi-toggle--switch)
-6. [Panduan Mengubah Warna Tema Aplikasi](#-panduan-mengubah-warna-tema-aplikasi)
-7. [Cara Menjalankan Proyek](#-cara-menjalankan-proyek)
+Aplikasinya buat nyatet tugas-tugas kuliah, lengkap sama mata kuliah, dosennya, dan catatan kecil di tiap tugas.
 
 ---
 
-## ✨ Fitur Utama Aplikasi
-* **Manajemen Tugas Kuliah (CRUD Room)**:
-  * Tambah tugas kuliah baru (Nama Tugas & Mata Kuliah).
-  * Menandai tugas sebagai selesai/belum selesai via Checkbox.
-  * Mengubah (*edit*) dan menghapus (*delete*) tugas.
-  * Menampilkan tanggal & waktu pembuatan tugas berformat (contoh: `02 Des 2026, 18:41`).
-* **Penyimpanan Pengaturan (DataStore Preferences)**:
-  * Simpan Nama Mahasiswa persisten di DataStore.
-  * Filter saklar (*Switch*) "Hanya Belum Selesai" menggunakan **`flatMapLatest`** di SQL murni.
-  * Menampilkan hitungan reaktif jumlah tugas yang belum selesai via `COUNT(*)`.
+## ✨ Fitur Aplikasi
+
+- ➕ **Tambah, lihat, hapus** mata kuliah (+ nama dosennya)
+- ➕ **Tambah, lihat, ubah, hapus** tugas, mata kuliahnya dipilih lewat dropdown
+- ✅ **Centang tugas** kalau sudah selesai (tulisannya jadi dicoret)
+- 📝 **Catatan** di setiap tugas (tambah & hapus)
+- 🔎 **Filter** "Hanya Belum Selesai" (saklar ON/OFF)
+- 🔢 Hitung **jumlah tugas yang belum selesai**
+- 👤 Simpan **nama mahasiswa** (disimpan pakai DataStore)
 
 ---
 
-## 📁 Struktur Proyek & Penjelasan Kode
+## 🗄️ Struktur Database (3 Tabel)
+
+Database-nya SQLite, dipakai lewat library **Room**. Nama file database: `tugas_kuliah.db`
+
+| Tabel | Kolom | Keterangan |
+|---|---|---|
+| `mata_kuliah` | `id` (PK), `nama`, `dosen` | Tabel induk |
+| `tugas` | `id` (PK), `nama`, `mata_kuliah_id` (FK), `selesai`, `dibuat_pada` | Nyambung ke `mata_kuliah` |
+| `catatan` | `id` (PK), `tugas_id` (FK), `isi`, `dibuat_pada` | Nyambung ke `tugas` |
+
+> **PK** = Primary Key (id unik), **FK** = Foreign Key (kunci tamu buat nyambung ke tabel lain)
+
+### Relasi antar tabel
+
+```
+mata_kuliah (1) ───< (banyak) tugas (1) ───< (banyak) catatan
+```
+
+- 1 mata kuliah punya **banyak tugas**
+- 1 tugas punya **banyak catatan**
+- Pakai `ON DELETE CASCADE`: kalau mata kuliah dihapus, tugas-tugasnya ikut kehapus. Kalau tugas dihapus, catatannya juga ikut kehapus. Jadi nggak ada data "yatim".
+
+### Contoh query JOIN yang dipakai
+
+Biar nama mata kuliah & dosen bisa muncul di kartu tugas, aku gabung tabel `tugas` dan `mata_kuliah`:
+
+```sql
+SELECT t.*, m.nama AS nama_mata_kuliah, m.dosen AS dosen
+FROM tugas t INNER JOIN mata_kuliah m ON m.id = t.mata_kuliah_id
+ORDER BY t.id DESC
+```
+
+---
+
+## 🛠️ Teknologi yang Dipakai
+
+| Teknologi | Buat apa |
+|---|---|
+| **Kotlin** | Bahasa pemrogramannya |
+| **Jetpack Compose** | Bikin tampilan (UI) |
+| **Room (SQLite)** | Database utama (3 tabel) |
+| **DataStore** | Simpan pengaturan kecil (nama & filter) |
+| **ViewModel + StateFlow** | Ngatur data biar layar otomatis update |
+| **Coroutines / Flow** | Proses database di background |
+
+---
+
+## 📁 Struktur Folder
 
 ```
 app/src/main/java/com/example/tugas11/
-├── MainActivity.kt                      # Host Activity
+├── MainActivity.kt              -> halaman pertama aplikasi
 ├── data/
-│   ├── Tugas.kt                         # Room Entity (Tabel "tugas")
-│   ├── TugasDao.kt                      # Room DAO (Query SQL Murni)
-│   ├── TugasDatabase.kt                 # Database Room Singleton ("tugas_kuliah.db")
-│   ├── PengaturanDataStore.kt           # DataStore Preferences ("pengaturan_tugas")
-│   └── TugasRepository.kt               # Repository dengan flatMapLatest
+│   ├── MataKuliah.kt            -> Tabel 1: mata_kuliah
+│   ├── Tugas.kt                 -> Tabel 2: tugas (+ class hasil JOIN)
+│   ├── Catatan.kt               -> Tabel 3: catatan
+│   ├── TugasDao.kt              -> Query SQL untuk ketiga tabel (3 DAO)
+│   ├── TugasDatabase.kt         -> Pintu utama database SQLite
+│   ├── TugasRepository.kt       -> Perantara ViewModel <-> database
+│   └── PengaturanDataStore.kt   -> Simpan nama & filter
 └── ui/
-    ├── TugasEvent.kt                    # Event UI (Sealed Interface)
-    ├── TugasUiState.kt                  # State Tampilan Layar
-    ├── TugasViewModel.kt                # ViewModel Pengelola State
-    ├── TugasScreen.kt                   # UI Jetpack Compose
-    └── theme/
-        ├── Color.kt                     # Definisi Kode Warna HEX
-        ├── Theme.kt                     # Pengaturan Tema Material 3
-        └── Type.kt                      # Tipografi Aplikasi
+    ├── TugasScreen.kt           -> Tampilan layar (Compose)
+    ├── TugasViewModel.kt        -> Otak layar (proses aksi user)
+    ├── TugasUiState.kt          -> Data yang tampil di layar
+    ├── TugasEvent.kt            -> Daftar aksi user (klik, ketik, dll)
+    └── theme/                   -> Warna & tema
 ```
+
+Semua file kodenya sudah aku kasih **komentar** biar gampang dipahami dan dijelasin pas presentasi 🙌
 
 ---
 
-### 1. `data/Tugas.kt` (Entity Room)
-```kotlin
-package com.example.tugas11.data
+## 🔄 Alur Kerja Aplikasi (Singkatnya)
 
-import androidx.room.ColumnInfo
-import androidx.room.Entity
-import androidx.room.PrimaryKey
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-
-@Entity(tableName = "tugas")
-data class Tugas(
-    @PrimaryKey(autoGenerate = true)
-    val id: Long = 0,
-    val nama: String,
-    @ColumnInfo(name = "mata_kuliah")
-    val mataKuliah: String,
-    val selesai: Boolean = false,
-    @ColumnInfo(name = "dibuat_pada")
-    val dibuatPada: String = formatWaktuSekarang()
-)
-
-fun formatWaktuSekarang(): String {
-    val pemformat = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.forLanguageTag("id-ID"))
-    return pemformat.format(Date())
-}
 ```
-* **Fungsi**: Mendefinisikan struktur tabel SQLite `tugas`. Kolom `dibuat_pada` menyimpan teks tanggal & waktu langsung.
+User klik tombol
+      ↓
+TugasScreen  (kirim Event)
+      ↓
+TugasViewModel  (proses aksi)
+      ↓
+TugasRepository
+      ↓
+DAO  →  SQLite (tugas_kuliah.db)
+      ↓
+Data berubah → Flow otomatis kirim data baru → layar ke-update ✅
+```
+
+Contoh: waktu klik **Simpan** tugas → `TugasEvent.Simpan` → `ViewModel.simpan()` → `repository.tambah()` → `dao.sisipkan()` (INSERT) → daftar tugas langsung muncul tanpa refresh manual.
 
 ---
 
-### 2. `data/TugasDao.kt` (DAO - Data Access Object)
-```kotlin
-package com.example.tugas11.data
+## 🚀 Cara Menjalankan
 
-import androidx.room.Dao
-import androidx.room.Delete
-import androidx.room.Insert
-import androidx.room.Query
-import androidx.room.Update
-import kotlinx.coroutines.flow.Flow
+1. **Clone** repo ini
+   ```bash
+   git clone https://github.com/bdcheater026-hub/aplikasi-sederhana-dengan-menggunakan-database-sqlite.git
+   ```
+2. Buka foldernya di **Android Studio**
+3. Tunggu **Gradle Sync** selesai (pastikan internet nyala, soalnya download dependensi)
+4. Sambungkan HP Android (aktifkan *USB debugging*) atau nyalakan **Emulator**
+5. Klik tombol ▶️ **Run 'app'**
 
-@Dao
-interface TugasDao {
-    @Query("SELECT * FROM tugas ORDER BY id DESC")
-    fun amatiSemua(): Flow<List<Tugas>>
+> ⚠️ **Penting:** Tambahkan **Mata Kuliah** dulu sebelum bikin tugas, karena tiap tugas harus nyambung ke satu mata kuliah.
 
-    @Query("SELECT * FROM tugas WHERE selesai = 0 ORDER BY id DESC")
-    fun amatiBelumSelesai(): Flow<List<Tugas>>
-
-    @Query("SELECT COUNT(*) FROM tugas WHERE selesai = 0")
-    fun amatiJumlahBelumSelesai(): Flow<Int>
-
-    @Query("SELECT * FROM tugas WHERE id = :id")
-    suspend fun cariById(id: Long): Tugas?
-
-    @Insert
-    suspend fun sisipkan(tugas: Tugas): Long
-
-    @Update
-    suspend fun perbarui(tugas: Tugas)
-
-    @Delete
-    suspend fun hapus(tugas: Tugas)
-
-    @Query("DELETE FROM tugas WHERE id = :id")
-    suspend fun hapusById(id: Long)
-}
-```
-* **Fungsi**: Kumpulan perintah SQL murni. Query `WHERE selesai = 0` digunakan untuk menyaring tugas belum selesai secara langsung di tingkat database.
+**Minimal SDK:** Android 8.0 (API 26)
 
 ---
 
-### 3. `data/TugasDatabase.kt` (Database Room)
-```kotlin
-package com.example.tugas11.data
+## 🧪 Cara Coba Fitur
 
-import android.content.Context
-import androidx.room.Database
-import androidx.room.Room
-import androidx.room.RoomDatabase
-
-@Database(entities = [Tugas::class], version = 1, exportSchema = false)
-abstract class TugasDatabase : RoomDatabase() {
-    abstract fun tugasDao(): TugasDao
-
-    companion object {
-        @Volatile private var INSTANCE: TugasDatabase? = null
-
-        fun getInstance(context: Context): TugasDatabase {
-            return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    TugasDatabase::class.java,
-                    "tugas_kuliah.db"
-                ).build().also { INSTANCE = it }
-            }
-        }
-    }
-}
-```
-* **Fungsi**: Membuka koneksi file SQLite `tugas_kuliah.db` secara tunggal (Singleton).
+1. Isi **nama mata kuliah** dan **dosen** → klik **Tambah Mata Kuliah**
+2. Isi **nama tugas**, pilih mata kuliah di dropdown → klik **Simpan**
+3. Centang kotak di kartu tugas kalau sudah selesai
+4. Tulis catatan di bawah kartu tugas → klik **Tambah**
+5. Geser saklar **Filter** buat nampilin yang belum selesai aja
+6. Coba hapus mata kuliah → lihat tugas & catatannya ikut hilang (CASCADE)
 
 ---
 
-### 4. `data/PengaturanDataStore.kt` (DataStore Preferences)
-```kotlin
-package com.example.tugas11.data
+## ✅ Kesesuaian dengan Ketentuan Tugas
 
-import android.content.Context
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
-
-private val Context.pengaturanDataStore by preferencesDataStore(name = "pengaturan_tugas")
-
-private object KunciPengaturan {
-    val NAMA_PENGGUNA = stringPreferencesKey("nama_pengguna")
-    val HANYA_BELUM_SELESAI = booleanPreferencesKey("hanya_belum_selesai")
-}
-
-class PengaturanDataStore(private val context: Context) {
-    val namaPengguna: Flow<String> = context.pengaturanDataStore.data.map { preferensi ->
-        preferensi[KunciPengaturan.NAMA_PENGGUNA] ?: ""
-    }
-
-    val hanyaBelumSelesai: Flow<Boolean> = context.pengaturanDataStore.data.map { preferensi ->
-        preferensi[KunciPengaturan.HANYA_BELUM_SELESAI] ?: false
-    }
-
-    suspend fun simpanNama(nama: String) {
-        context.pengaturanDataStore.edit { preferensi ->
-            preferensi[KunciPengaturan.NAMA_PENGGUNA] = nama.trim()
-        }
-    }
-
-    suspend fun simpanHanyaBelumSelesai(hanyaBelumSelesai: Boolean) {
-        context.pengaturanDataStore.edit { preferensi ->
-            preferensi[KunciPengaturan.HANYA_BELUM_SELESAI] = hanyaBelumSelesai
-        }
-    }
-}
-```
-* **Fungsi**: Menyimpan preferensi nama mahasiswa dan status saklar filter agar tetap tersimpan saat aplikasi ditutup.
+| Ketentuan | Status |
+|---|---|
+| Aplikasi sederhana | ✅ Daftar tugas kuliah |
+| Pakai database SQLite | ✅ Room (SQLite) |
+| Minimal 2 tabel | ✅ Ada **3 tabel** (`mata_kuliah`, `tugas`, `catatan`) |
+| Ada relasi antar tabel | ✅ Foreign key + JOIN |
+| Operasi CRUD | ✅ Create, Read, Update, Delete |
+| Dikumpulkan lewat link GitHub | ✅ Repo ini |
 
 ---
 
-### 5. `data/TugasRepository.kt` (Repository dengan `flatMapLatest`)
-```kotlin
-package com.example.tugas11.data
+## 👨‍💻 Pembuat
 
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flatMapLatest
+**Rafli Achmad Nalisga**
+Dibuat buat memenuhi tugas kuliah membuat aplikasi sederhana dengan database SQLite. Kalau ada yang salah atau mau kasih saran, boleh banget 🙏
 
-class TugasRepository(
-    private val dao: TugasDao,
-    private val pengaturan: PengaturanDataStore
-) {
-    val namaPengguna: Flow<String> = pengaturan.namaPengguna
-    val hanyaBelumSelesai: Flow<Boolean> = pengaturan.hanyaBelumSelesai
-    val jumlahBelumSelesai: Flow<Int> = dao.amatiJumlahBelumSelesai()
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val tugas: Flow<List<Tugas>> = pengaturan.hanyaBelumSelesai.flatMapLatest { hanyaBelum ->
-        if (hanyaBelum) {
-            dao.amatiBelumSelesai()
-        } else {
-            dao.amatiSemua()
-        }
-    }
-
-    suspend fun tambah(nama: String, mataKuliah: String) {
-        dao.sisipkan(Tugas(nama = nama, mataKuliah = mataKuliah))
-    }
-
-    suspend fun ubah(tugas: Tugas) {
-        dao.perbarui(tugas)
-    }
-
-    suspend fun toggleSelesai(tugas: Tugas) {
-        dao.perbarui(tugas.copy(selesai = !tugas.selesai))
-    }
-
-    suspend fun hapus(id: Long) {
-        dao.hapusById(id)
-    }
-
-    suspend fun simpanNama(nama: String) {
-        pengaturan.simpanNama(nama)
-    }
-
-    suspend fun simpanHanyaBelumSelesai(hanyaBelum: Boolean) {
-        pengaturan.simpanHanyaBelumSelesai(hanyaBelum)
-    }
-}
-```
-* **Fungsi**: Mengatur aliran data dengan **`flatMapLatest`**. Ketika saklar filter di DataStore berubah, `flatMapLatest` secara otomatis beralih memicu query `dao.amatiBelumSelesai()` atau `dao.amatiSemua()`.
-
----
-
-## 🔄 Alur Arsitektur & Pemanggilan Data (Call Stack)
-
-```
-[ Pengguna berinteraksi di UI (TugasScreen.kt) ]
-                       │
-             1. Mengirim TugasEvent
-                       ▼
-            [ TugasViewModel.onEvent() ]
-                       │
-       2. Memanggil Suspend / Flow Function
-                       ▼
-              [ TugasRepository ]
-            ┌──────────┴──────────┐
-            ▼                     ▼
-   [ PengaturanDataStore ]   [ TugasDao ]
-   (DataStore Preferences)   (Room SQLite)
-            └──────────┬──────────┘
-                       │
- 3. flatMapLatest & combine Aliran Flow
-                       ▼
-         [ StateFlow<TugasUiState> ]
-                       │
-       4. Merender Ulang Tampilan UI
-                       ▼
-       [ UI Layar HP Pengguna Ter-update ]
-```
-
----
-
-## 💡 Penjelasan 6 Poin Utama "Yang Harus Bisa Diceritakan Ulang"
-
-1. **ViewModel Tahan Rotasi. ViewModel Tidak Tahan Proses yang Dimatikan.**
-   * `TugasViewModel` tahan terhadap perubahan konfigurasi (*rotation screen*). Saat HP diputar, Activity direkonstruksi tetapi `TugasViewModel` tetap hidup sehingga data di `TextField` dan state UI tidak hilang.
-   * Jika sistem Android mematikan proses karena kehabisan RAM (*process death*), ViewModel akan terhapus. Namun data tugas kita tetap aman karena tersimpan persisten di SQLite Room (`tugas_kuliah.db`) dan DataStore (`pengaturan_tugas`).
-
-2. **Banyak Baris yang di-CRUD Masuk Room. Sedikit Pengaturan Masuk DataStore.**
-   * **Room**: Menyimpan data berstruktur dan berjumlah banyak yang di-CRUD (tabel `tugas`).
-   * **DataStore**: Menyimpan preferensi ringan pasangan *key-value* (`nama_pengguna` & `hanya_belum_selesai`).
-
-3. **Entity Adalah Tabel. DAO Adalah SQL. Database Adalah File yang Dijaga Satu.**
-   * **Entity (`Tugas.kt`)**: Pemetaan tabel SQLite `@Entity(tableName = "tugas")`.
-   * **DAO (`TugasDao.kt`)**: Kumpulan perintah SQL murni (`@Query`, `@Insert`, `@Update`, `@Delete`).
-   * **Database (`TugasDatabase.kt`)**: File SQLite tunggal (`tugas_kuliah.db`) menggunakan pola **Singleton** agar tidak terjadi bentrokan koneksi.
-
-4. **Daftar Diamati sebagai Flow. Simpan, Ubah, dan Hapus Adalah Suspend.**
-   * **Flow**: Pemantauan daftar tugas dilakukan secara asinkron reaktif lewat `Flow<List<Tugas>>`. Begitu data SQLite berubah, Room otomatis mengirimkan daftar terbaru ke UI tanpa *refresh* manual.
-   * **Suspend**: Fungsi pembaruan data (`sisipkan`, `perbarui`, `hapusById`) bersifat `suspend` dan dijalankan di luar *Main Thread* agar UI tidak patah-patah (*lag*).
-
-5. **Repository Adalah Satu-Satunya Pintu yang Dikenali ViewModel.**
-   * ViewModel tidak memanggil DAO atau DataStore secara langsung. ViewModel hanya memanggil `TugasRepository` yang menyatukan seluruh aliran data menggunakan **`flatMapLatest`**.
-
-6. **UI Tetap Buta terhadap SQL. Event Naik, State Turun (Unidirectional Data Flow / UDF).**
-   * **UI Buta terhadap SQL**: `TugasScreen.kt` tidak memiliki query SQL.
-   * **Event Naik**: Pengguna menekan tombol/checkbox $\rightarrow$ UI mengirim `TugasEvent` naik ke ViewModel.
-   * **State Turun**: ViewModel mengolah event $\rightarrow$ Menurunkan `TugasUiState` terbaru ke UI untuk digambar kembali.
-
----
-
-## 🎛️ Penjelasan Tampilan & Fungsi Toggle / Switch
-
-### 1. Switch Filter (`Filter: Hanya Belum Selesai`)
-* **Fungsi**: Mengubah status simpanan boolean di DataStore (`hanya_belum_selesai`).
-* **Alur**: Saat di-switch ON $\rightarrow$ DataStore menyimpan `true` $\rightarrow$ `flatMapLatest` di Repository beralih mengeksekusi `dao.amatiBelumSelesai()` (SQL `WHERE selesai = 0`) $\rightarrow$ UI hanya menampilkan tugas yang belum dikerjakan.
-
-### 2. Checkbox pada Kartu Tugas
-* **Fungsi**: Mengubah status kolom `selesai` pada baris tugas di SQLite (0 menjadi 1 atau sebaliknya).
-* **Alur**: Di-check $\rightarrow$ Mengirim `TugasEvent.ToggleSelesai` $\rightarrow$ DAO mengeksekusi `@Update` $\rightarrow$ Angka hitungan tugas belum selesai (`COUNT(*)`) berkurang secara reaktif.
-
----
-
-## 🎨 Panduan Mengubah Warna Tema Aplikasi
-
-Warna tema diatur di folder **`app/src/main/java/com/example/tugas11/ui/theme/`**:
-
-1. **`ui/theme/Color.kt`** (Mendefinisikan kode warna HEX):
-```kotlin
-package com.example.tugas11.ui.theme
-
-import androidx.compose.ui.graphics.Color
-
-val Teal40 = Color(0xFF0F766E)    // Warna Utama (Primary)
-val Amber40 = Color(0xFFB45309)   // Warna Aksesori (Secondary)
-```
-
-2. **`ui/theme/Theme.kt`** (Memasangkan warna ke Material 3):
-```kotlin
-private val LightColorScheme = lightColorScheme(
-    primary = Teal40,               // Warna tombol utama & header
-    onPrimary = Color.White,
-    background = Color(0xFFF4F7FB),  // Warna latar belakang layar
-    surface = Color.White            // Warna latar belakang kartu
-)
-```
-> **Cara Mengubah**: Cukup ubah kode HEX `Color(0xFF......)` di `Color.kt` atau `Theme.kt` (contoh: ubah `0xFF0F766E` menjadi warna Biru `0xFF1D4ED8`), maka seluruh tombol dan header aplikasi akan berubah secara otomatis.
-
----
-
-## 🚀 Cara Menjalankan Proyek
-
-1. Buka folder proyek di **Android Studio**.
-2. Pastikan koneksi internet aktif untuk download dependensi Gradle.
-3. Hubungkan HP Android atau aktifkan Emulator.
-4. Klik tombol **Run 'app'** (tombol hijau ▶️ di bagian atas Android Studio).
+Terima kasih sudah mampir! ⭐

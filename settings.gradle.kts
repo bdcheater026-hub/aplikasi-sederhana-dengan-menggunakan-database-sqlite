@@ -22,6 +22,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Tugas11"
+rootProject.name = "tugas11"
 include(":app")
  
